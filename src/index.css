@@ -447,6 +447,14 @@ textarea {
   background: var(--surface-subtle);
 }
 
+.menu-item.is-danger {
+  color: var(--red);
+}
+
+.menu-item.is-danger:hover {
+  background: var(--red-soft);
+}
+
 .menu-divider {
   height: 1px;
   background: var(--border);

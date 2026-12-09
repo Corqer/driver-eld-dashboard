@@ -1,6 +1,5 @@
 import { writeDailyLogToDisk } from './desktop';
 import type {
-  ActivityLogEntry,
   DashboardState,
   DayDriverSnapshot,
   DayRecord,
@@ -8,7 +7,7 @@ import type {
   LogEventType,
   VerificationStatus,
 } from './types';
-import { formatDuration, formatTime, getDateKeyOffset, getTodayKey } from './utils';
+import { formatDuration, formatTime, getTodayKey } from './utils';
 
 const STORAGE_KEY = 'driver_eld_dashboard_v1';
 const MAX_LOCAL_HISTORY_DAYS = 60;
@@ -164,302 +163,15 @@ export function pruneHistoryForStorage(
   return pruned;
 }
 
-export function createSampleDrivers(): Driver[] {
-  const now = Date.now();
-  return [
-    {
-      id: 'sample-1',
-      name: 'David Kowalski',
-      truckNumber: '119',
-      companyName: 'Apex Freight LLC',
-      dispatchName: 'Elena',
-      status: 'active',
-      eldLocked: false,
-      checksToday: 0,
-      lastCheckedAt: null,
-      followUpAt: null,
-      sessionStartedAt: now - 38 * 60000,
-      sessionElapsedMs: 0,
-      heldAt: null,
-      returnStatus: 'pending',
-      notes: 'Reviewing HOS cycle recap and fuel receipts from Chicago to Dallas.',
-      createdAt: now - 5 * 86400000,
-    },
-    {
-      id: 'sample-2',
-      name: 'Carlos Ramirez',
-      truckNumber: '708',
-      companyName: 'NorthStar Logistics',
-      dispatchName: 'Mike',
-      status: 'on_hold',
-      eldLocked: true,
-      checksToday: 1,
-      lastCheckedAt: now - 95 * 60000,
-      followUpAt: null,
-      sessionStartedAt: null,
-      sessionElapsedMs: 22 * 60000,
-      heldAt: now - 14 * 60000,
-      returnStatus: 'pending',
-      notes: 'Paused mid-check when David called. ELD locked while driving.',
-      createdAt: now - 4 * 86400000,
-    },
-    {
-      id: 'sample-3',
-      name: 'Marcus Vance',
-      truckNumber: '412',
-      companyName: 'Apex Freight LLC',
-      dispatchName: 'Elena',
-      status: 'followup',
-      eldLocked: false,
-      checksToday: 1,
-      lastCheckedAt: now - 48 * 60000,
-      followUpAt: now - 6 * 60000, // Overdue 6m
-      sessionStartedAt: null,
-      sessionElapsedMs: 0,
-      heldAt: null,
-      notes: 'Waiting on driver to switch to Off-Duty after unloading in Dallas.',
-      createdAt: now - 3 * 86400000,
-    },
-    {
-      id: 'sample-4',
-      name: 'Tariq Hassan',
-      truckNumber: '524',
-      companyName: 'Summit Express',
-      dispatchName: 'Sarah',
-      status: 'pending',
-      eldLocked: true,
-      checksToday: 0,
-      lastCheckedAt: null,
-      followUpAt: null,
-      sessionStartedAt: null,
-      sessionElapsedMs: 0,
-      heldAt: null,
-      notes: 'ELD profile locked by safety admin until inspection clears.',
-      createdAt: now - 2 * 86400000,
-    },
-    {
-      id: 'sample-5',
-      name: 'Bogdan Petrov',
-      truckNumber: '305',
-      companyName: 'NorthStar Logistics',
-      dispatchName: 'Mike',
-      status: 'verified',
-      eldLocked: false,
-      checksToday: 2,
-      lastCheckedAt: now - 14 * 60000,
-      followUpAt: null,
-      sessionStartedAt: null,
-      sessionElapsedMs: 0,
-      heldAt: null,
-      notes: 'All logs certified and clean.',
-      createdAt: now - 1 * 86400000,
-    },
-  ];
-}
-
-function createSampleHistory(todayKey: string, drivers: Driver[]): Record<string, DayRecord> {
-  const now = Date.now();
-  const yesterdayKey = getDateKeyOffset(-1);
-  const yBase = now - 86400000;
-
-  const todayEvents: ActivityLogEntry[] = [
-    {
-      id: 'evt-today-1',
-      timestamp: now - 95 * 60000,
-      type: 'verified',
-      driverId: 'sample-2',
-      driverName: 'Carlos Ramirez',
-      truckNumber: '708',
-      companyName: 'NorthStar Logistics',
-      dispatchName: 'Mike',
-      roundNumber: 1,
-      durationMs: 42 * 60000,
-      note: 'Morning pass complete.',
-    },
-    {
-      id: 'evt-today-2',
-      timestamp: now - 48 * 60000,
-      type: 'verified',
-      driverId: 'sample-3',
-      driverName: 'Marcus Vance',
-      truckNumber: '412',
-      companyName: 'Apex Freight LLC',
-      dispatchName: 'Elena',
-      roundNumber: 1,
-      durationMs: 31 * 60000,
-    },
-    {
-      id: 'evt-today-3',
-      timestamp: now - 38 * 60000,
-      type: 'started',
-      driverId: 'sample-1',
-      driverName: 'David Kowalski',
-      truckNumber: '119',
-      companyName: 'Apex Freight LLC',
-      dispatchName: 'Elena',
-      roundNumber: 1,
-    },
-    {
-      id: 'evt-today-4',
-      timestamp: now - 14 * 60000,
-      type: 'verified',
-      driverId: 'sample-5',
-      driverName: 'Bogdan Petrov',
-      truckNumber: '305',
-      companyName: 'NorthStar Logistics',
-      dispatchName: 'Mike',
-      roundNumber: 1,
-      durationMs: 26 * 60000,
-      note: 'All logs certified and clean.',
-    },
-  ];
-
-  const todayDrivers: Record<string, DayDriverSnapshot> = {};
-  for (const d of drivers) {
-    if (d.checksToday > 0) {
-      todayDrivers[d.id] = {
-        driverId: d.id,
-        name: d.name,
-        truckNumber: d.truckNumber,
-        companyName: d.companyName,
-        dispatchName: d.dispatchName,
-        checksCount: d.checksToday,
-        lastCheckedAt: d.lastCheckedAt,
-        totalDurationMs:
-          d.id === 'sample-5' ? 54 * 60000 : d.id === 'sample-2' ? 42 * 60000 : 31 * 60000,
-        eldLocked: d.eldLocked,
-        notes: d.notes,
-      };
-    }
-  }
-
-  const yesterdayRecord: DayRecord = {
-    dateKey: yesterdayKey,
-    rounds: 2,
-    drivers: {
-      'sample-1': {
-        driverId: 'sample-1',
-        name: 'David Kowalski',
-        truckNumber: '119',
-        companyName: 'Apex Freight LLC',
-        dispatchName: 'Elena',
-        checksCount: 2,
-        lastCheckedAt: yBase - 45 * 60000,
-        totalDurationMs: 88 * 60000,
-        eldLocked: false,
-        notes: 'Certified both morning and afternoon logs cleanly.',
-      },
-      'sample-2': {
-        driverId: 'sample-2',
-        name: 'Carlos Ramirez',
-        truckNumber: '708',
-        companyName: 'NorthStar Logistics',
-        dispatchName: 'Mike',
-        checksCount: 2,
-        lastCheckedAt: yBase - 110 * 60000,
-        totalDurationMs: 74 * 60000,
-        eldLocked: false,
-        notes: 'Cleared unassigned driving segment from I-35.',
-      },
-      'sample-3': {
-        driverId: 'sample-3',
-        name: 'Marcus Vance',
-        truckNumber: '412',
-        companyName: 'Apex Freight LLC',
-        dispatchName: 'Elena',
-        checksCount: 1,
-        lastCheckedAt: yBase - 190 * 60000,
-        totalDurationMs: 49 * 60000,
-        eldLocked: false,
-        notes: '30-min break verified before Laredo delivery.',
-      },
-      'sample-5': {
-        driverId: 'sample-5',
-        name: 'Bogdan Petrov',
-        truckNumber: '305',
-        companyName: 'NorthStar Logistics',
-        dispatchName: 'Mike',
-        checksCount: 1,
-        lastCheckedAt: yBase - 240 * 60000,
-        totalDurationMs: 36 * 60000,
-        eldLocked: false,
-        notes: 'No HOS violations.',
-      },
-    },
-    events: [
-      {
-        id: 'evt-y-1',
-        timestamp: yBase - 240 * 60000,
-        type: 'verified',
-        driverId: 'sample-5',
-        driverName: 'Bogdan Petrov',
-        truckNumber: '305',
-        companyName: 'NorthStar Logistics',
-        dispatchName: 'Mike',
-        roundNumber: 1,
-        durationMs: 36 * 60000,
-        note: 'No HOS violations.',
-      },
-      {
-        id: 'evt-y-2',
-        timestamp: yBase - 190 * 60000,
-        type: 'verified',
-        driverId: 'sample-3',
-        driverName: 'Marcus Vance',
-        truckNumber: '412',
-        companyName: 'Apex Freight LLC',
-        dispatchName: 'Elena',
-        roundNumber: 1,
-        durationMs: 49 * 60000,
-      },
-      {
-        id: 'evt-y-3',
-        timestamp: yBase - 140 * 60000,
-        type: 'new_round',
-        driverName: 'All Drivers',
-        truckNumber: '',
-        companyName: '',
-        dispatchName: '',
-        roundNumber: 2,
-        note: 'Started Round #2',
-      },
-      {
-        id: 'evt-y-4',
-        timestamp: yBase - 110 * 60000,
-        type: 'verified',
-        driverId: 'sample-2',
-        driverName: 'Carlos Ramirez',
-        truckNumber: '708',
-        companyName: 'NorthStar Logistics',
-        dispatchName: 'Mike',
-        roundNumber: 2,
-        durationMs: 39 * 60000,
-        note: 'Cleared unassigned driving segment from I-35.',
-      },
-      {
-        id: 'evt-y-5',
-        timestamp: yBase - 45 * 60000,
-        type: 'verified',
-        driverId: 'sample-1',
-        driverName: 'David Kowalski',
-        truckNumber: '119',
-        companyName: 'Apex Freight LLC',
-        dispatchName: 'Elena',
-        roundNumber: 2,
-        durationMs: 46 * 60000,
-        note: 'Certified both morning and afternoon logs cleanly.',
-      },
-    ],
-  };
-
+export function createEmptyDashboardState(): DashboardState {
+  const todayKey = getTodayKey();
   return {
-    [todayKey]: {
-      dateKey: todayKey,
-      rounds: 1,
-      events: todayEvents,
-      drivers: todayDrivers,
+    drivers: [],
+    roundNumber: 1,
+    dayDate: todayKey,
+    history: {
+      [todayKey]: createEmptyDayRecord(todayKey, 1),
     },
-    [yesterdayKey]: yesterdayRecord,
   };
 }
 
@@ -591,14 +303,7 @@ export function loadDashboardState(): DashboardState {
   } catch {
     // Ignore corrupted storage
   }
-  const todayKey = getTodayKey();
-  const sampleDrivers = createSampleDrivers();
-  return {
-    drivers: sampleDrivers,
-    roundNumber: 1,
-    dayDate: todayKey,
-    history: createSampleHistory(todayKey, sampleDrivers),
-  };
+  return createEmptyDashboardState();
 }
 
 export function saveDashboardState(state: DashboardState): void {

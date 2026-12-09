@@ -14,6 +14,7 @@ import {
   Search,
   SlidersHorizontal,
   Sun,
+  Trash2,
   Truck,
   Upload,
   X,
@@ -27,6 +28,7 @@ import { QueueRow } from './components/QueueRow';
 import { isDesktopApp, openLogsFolderOnDisk } from './desktop';
 import {
   buildDayCsv,
+  createEmptyDashboardState,
   createEmptyDayRecord,
   loadDashboardState,
   migrateDrivers,
@@ -1010,6 +1012,26 @@ export function App() {
     [showToast]
   );
 
+  const handleClearAllData = useCallback(() => {
+    setMenuOpen(false);
+    if (
+      !window.confirm(
+        'Clear all drivers and history? This will permanently reset the dashboard to an empty state.'
+      )
+    ) {
+      return;
+    }
+    setState(createEmptyDashboardState());
+    setActiveTab('queue');
+    setSearchQuery('');
+    setCompanyFilter('all');
+    setDispatchFilter('all');
+    setExpandedDriverId(null);
+    setVerifiedExpanded(false);
+    setViewMode('live');
+    showToast('All data cleared');
+  }, [showToast]);
+
   const handleExportJson = useCallback(() => {
     setMenuOpen(false);
     triggerFileDownload(
@@ -1251,6 +1273,17 @@ export function App() {
                   >
                     <Upload size={14} />
                     <span>Import Backup (JSON)</span>
+                  </button>
+
+                  <div className="menu-divider" />
+
+                  <button
+                    type="button"
+                    className="menu-item is-danger"
+                    onClick={handleClearAllData}
+                  >
+                    <Trash2 size={14} />
+                    <span>Clear All Data…</span>
                   </button>
                 </div>
               )}
