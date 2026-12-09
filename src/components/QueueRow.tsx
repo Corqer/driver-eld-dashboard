@@ -1,14 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeftRight,
+  Building2,
   Check,
+  CheckCircle2,
+  CircleDashed,
   Clock,
   Copy,
+  Headset,
   Lock,
   Pencil,
   Play,
   StickyNote,
   Trash2,
+  Truck,
   Unlock,
   X,
 } from 'lucide-react';
@@ -75,18 +81,12 @@ const QueueRowInner: React.FC<QueueRowProps> = ({
     driver.status === 'followup' ? formatFollowUpBadge(driver.followUpAt, now) : null;
   const isOverdue = Boolean(followUpBadge?.isOverdue);
 
-  const dotClass = isOverdue
-    ? 'dot-overdue'
-    : driver.status === 'followup'
-    ? 'dot-followup'
-    : driver.status === 'verified'
-    ? 'dot-verified'
-    : 'dot-pending';
-
   const rowClasses = [
     'queue-row',
     isOverdue ? 'is-overdue' : '',
+    driver.status === 'followup' && !isOverdue ? 'is-followup' : '',
     driver.status === 'verified' ? 'is-verified' : '',
+    driver.status === 'pending' ? 'is-pending' : '',
     isExpanded ? 'is-expanded' : '',
   ]
     .filter(Boolean)
@@ -114,11 +114,9 @@ const QueueRowInner: React.FC<QueueRowProps> = ({
           }
         }}
       >
-        {/* Line 1: Status dot + Name + optional Violet Lock pill | #Truck + Start/Switch */}
+        {/* Line 1: Name + optional Violet Lock pill | #Truck + Start/Switch */}
         <div className="queue-line-1">
           <div className="queue-line-1-left">
-            <span className={`status-dot ${dotClass}`} aria-hidden="true" />
-
             <button
               type="button"
               className={`copy-chip queue-name-btn ${
@@ -131,12 +129,16 @@ const QueueRowInner: React.FC<QueueRowProps> = ({
               title="Click to copy driver name"
             >
               <span className="truncate-text">{driver.name}</span>
-              {copiedCell === `${driver.id}-name` && <Check size={11} className="chip-check" />}
+              {copiedCell === `${driver.id}-name` ? (
+                <Check size={12} className="chip-check" aria-hidden="true" />
+              ) : (
+                <Copy size={12} className="copy-cue-icon" aria-hidden="true" />
+              )}
             </button>
 
             {driver.eldLocked && (
               <span className="eld-lock-mini" title="ELD Locked">
-                <Lock size={10} />
+                <Lock size={11} />
               </span>
             )}
           </div>
@@ -154,8 +156,13 @@ const QueueRowInner: React.FC<QueueRowProps> = ({
                 }}
                 title={`Click to copy "${driver.truckNumber}"`}
               >
+                <Truck size={12} className="meta-icon" aria-hidden="true" />
                 <span>#{driver.truckNumber}</span>
-                {copiedCell === `${driver.id}-truck` && <Check size={10} className="chip-check" />}
+                {copiedCell === `${driver.id}-truck` ? (
+                  <Check size={11} className="chip-check" aria-hidden="true" />
+                ) : (
+                  <Copy size={11} className="copy-cue-icon" aria-hidden="true" />
+                )}
               </button>
             )}
 
@@ -178,9 +185,9 @@ const QueueRowInner: React.FC<QueueRowProps> = ({
               }
             >
               {hasActiveDriver ? (
-                <ArrowLeftRight size={12} />
+                <ArrowLeftRight size={13} />
               ) : (
-                <Play size={11} fill="currentColor" />
+                <Play size={12} fill="currentColor" />
               )}
             </button>
           </div>
@@ -201,8 +208,13 @@ const QueueRowInner: React.FC<QueueRowProps> = ({
                 }}
                 title={`Click to copy Company: ${driver.companyName}`}
               >
+                <Building2 size={12} className="meta-icon" aria-hidden="true" />
                 <span className="truncate-text">{driver.companyName}</span>
-                {copiedCell === `${driver.id}-company` && <Check size={10} className="chip-check" />}
+                {copiedCell === `${driver.id}-company` ? (
+                  <Check size={11} className="chip-check" aria-hidden="true" />
+                ) : (
+                  <Copy size={11} className="copy-cue-icon" aria-hidden="true" />
+                )}
               </button>
             )}
 
@@ -224,34 +236,65 @@ const QueueRowInner: React.FC<QueueRowProps> = ({
                 }}
                 title={`Click to copy Dispatch: ${driver.dispatchName}`}
               >
+                <Headset size={12} className="meta-icon" aria-hidden="true" />
                 <span className="truncate-text">{driver.dispatchName}</span>
-                {copiedCell === `${driver.id}-dispatch` && (
-                  <Check size={10} className="chip-check" />
+                {copiedCell === `${driver.id}-dispatch` ? (
+                  <Check size={11} className="chip-check" aria-hidden="true" />
+                ) : (
+                  <Copy size={11} className="copy-cue-icon" aria-hidden="true" />
                 )}
               </button>
             )}
           </div>
 
           <div className="queue-meta-right">
-            {driver.status === 'followup' && (
-              <span className={`queue-followup-meta ${isOverdue ? 'is-overdue' : ''}`}>
-                {followUpBadge ? followUpBadge.label : 'Follow-up'}
+            {driver.status === 'followup' && isOverdue && (
+              <span className="status-badge status-overdue">
+                <AlertTriangle size={11} aria-hidden="true" />
+                <span>{followUpBadge ? followUpBadge.label : 'Overdue'}</span>
               </span>
             )}
 
-            {driver.status !== 'followup' && driver.checksToday > 0 && (
-              <span className="queue-checks-meta">
-                {driver.checksToday}x · {formatTime(driver.lastCheckedAt)}
+            {driver.status === 'followup' && !isOverdue && (
+              <span className="status-badge status-followup">
+                <Clock size={11} aria-hidden="true" />
+                <span>
+                  {followUpBadge ? `Follow-up · ${followUpBadge.label}` : 'Follow-up'}
+                </span>
               </span>
             )}
 
-            {driver.status === 'pending' && driver.checksToday === 0 && (
-              <span className="queue-unchecked-meta">Pending</span>
+            {driver.status === 'verified' && (
+              <>
+                <span className="status-badge status-verified">
+                  <CheckCircle2 size={11} aria-hidden="true" />
+                  <span>Verified</span>
+                </span>
+                {driver.checksToday > 0 && (
+                  <span className="queue-checks-meta">
+                    {driver.checksToday}x · {formatTime(driver.lastCheckedAt)}
+                  </span>
+                )}
+              </>
+            )}
+
+            {driver.status !== 'followup' && driver.status !== 'verified' && (
+              <>
+                <span className="status-badge status-pending">
+                  <CircleDashed size={11} aria-hidden="true" />
+                  <span>Pending</span>
+                </span>
+                {driver.checksToday > 0 && (
+                  <span className="queue-checks-meta">
+                    {driver.checksToday}x · {formatTime(driver.lastCheckedAt)}
+                  </span>
+                )}
+              </>
             )}
 
             {driver.notes && !isExpanded && (
               <span className="queue-note-indicator" title={driver.notes}>
-                <StickyNote size={10} />
+                <StickyNote size={12} />
               </span>
             )}
           </div>

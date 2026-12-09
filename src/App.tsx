@@ -2,10 +2,14 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Clock,
   Download,
   History,
+  ListTodo,
+  Lock,
   Moon,
   MoreVertical,
   Plus,
@@ -1157,7 +1161,7 @@ export function App() {
         <div className="top-bar">
           <div className="top-bar-left">
             <div className="mini-logo" title="Driver ELD Verification">
-              <Truck size={15} />
+              <Truck size={16} />
             </div>
             <div
               className="progress-summary"
@@ -1175,7 +1179,9 @@ export function App() {
             </div>
 
             <span className="live-datetime" title="Current local date & time">
-              {dateLabel} · {timeLabel}
+              <span className="live-datetime-date">{dateLabel}</span>
+              <span className="live-datetime-sep"> · </span>
+              <span className="live-datetime-time">{timeLabel}</span>
             </span>
 
             {isStaleDay && (
@@ -1198,7 +1204,7 @@ export function App() {
               title={viewMode === 'history' ? 'Back to Live Workspace' : 'History & Daily Logs'}
               aria-label="Toggle History & Logs"
             >
-              <History size={15} />
+              <History size={16} />
             </button>
 
             <button
@@ -1210,7 +1216,7 @@ export function App() {
               }}
               title="Add driver (N)"
             >
-              <Plus size={14} />
+              <Plus size={15} />
               <span>Add</span>
             </button>
 
@@ -1222,7 +1228,7 @@ export function App() {
                 aria-label="More actions"
                 title="More actions"
               >
-                <MoreVertical size={16} />
+                <MoreVertical size={17} />
               </button>
 
               {menuOpen && (
@@ -1313,7 +1319,7 @@ export function App() {
             onOpenLogsFolder={isDesktop ? handleOpenLogsFolder : undefined}
           />
         ) : (
-          <>
+          <div className="workspace-grid">
             <section className="pinned-work-zone" aria-label="Active verification workspace">
               <FocusStage
                 driver={activeDriver}
@@ -1349,7 +1355,7 @@ export function App() {
               <div className="queue-controls">
                 <div className="search-row">
                   <div className="slim-search">
-                    <Search size={14} className="slim-search-icon" />
+                    <Search size={15} className="slim-search-icon" />
                     <input
                       ref={searchInputRef}
                       type="text"
@@ -1365,7 +1371,7 @@ export function App() {
                         onClick={() => setSearchQuery('')}
                         aria-label="Clear search"
                       >
-                        <X size={13} />
+                        <X size={14} />
                       </button>
                     )}
                   </div>
@@ -1377,7 +1383,7 @@ export function App() {
                     title="Filter by Company, Dispatch, or Sort"
                     aria-label="Toggle filters"
                   >
-                    <SlidersHorizontal size={14} />
+                    <SlidersHorizontal size={15} />
                     {hasExtraFilters && <span className="filter-active-dot" />}
                   </button>
                 </div>
@@ -1448,6 +1454,7 @@ export function App() {
                     className={`filter-pill ${activeTab === 'queue' ? 'active' : ''}`}
                     onClick={() => setActiveTab('queue')}
                   >
+                    <ListTodo size={13} className="meta-icon" aria-hidden="true" />
                     <span>Queue</span>
                     <span className="pill-count">{stats.queue}</span>
                   </button>
@@ -1459,6 +1466,7 @@ export function App() {
                     }`}
                     onClick={() => setActiveTab('followup')}
                   >
+                    <Clock size={13} className="meta-icon" aria-hidden="true" />
                     <span>Follow-up</span>
                     <span className="pill-count">{stats.followup}</span>
                     {stats.overdue > 0 && (
@@ -1471,6 +1479,7 @@ export function App() {
                     className={`filter-pill ${activeTab === 'locked' ? 'active' : ''}`}
                     onClick={() => setActiveTab('locked')}
                   >
+                    <Lock size={13} className="meta-icon" aria-hidden="true" />
                     <span>Locked</span>
                     <span className="pill-count">{stats.locked}</span>
                   </button>
@@ -1480,6 +1489,7 @@ export function App() {
                     className={`filter-pill ${activeTab === 'verified' ? 'active' : ''}`}
                     onClick={() => setActiveTab('verified')}
                   >
+                    <CheckCircle2 size={13} className="meta-icon" aria-hidden="true" />
                     <span>Verified</span>
                     <span className="pill-count">{stats.verified}</span>
                   </button>
@@ -1505,6 +1515,19 @@ export function App() {
               <div className="queue-list-container">
                 {visibleQueueDrivers.length === 0 ? (
                   <div className="empty-box">
+                    <span className="stat-tile-icon is-blue" aria-hidden="true">
+                      {state.drivers.length === 0 ? (
+                        <Truck size={18} />
+                      ) : activeTab === 'queue' &&
+                        !searchQuery &&
+                        !hasExtraFilters &&
+                        stats.verified === stats.total &&
+                        stats.total > 0 ? (
+                        <CheckCircle2 size={18} />
+                      ) : (
+                        <Search size={18} />
+                      )}
+                    </span>
                     <p className="empty-title">
                       {state.drivers.length === 0
                         ? 'No drivers yet'
@@ -1574,7 +1597,7 @@ export function App() {
                       !activeDriver &&
                       onHoldDrivers.length === 0 && (
                         <div className="all-done-banner">
-                          <Check size={16} />
+                          <CheckCircle2 size={17} />
                           <span>All drivers verified for Round #{state.roundNumber}!</span>
                           <button
                             type="button"
@@ -1620,7 +1643,7 @@ export function App() {
                 )}
               </div>
             </section>
-          </>
+          </div>
         )}
       </main>
 

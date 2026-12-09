@@ -1,18 +1,26 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  Building2,
   Calendar,
   Check,
+  CheckCircle2,
+  ClipboardCheck,
   Clock,
   Download,
   FileSpreadsheet,
   FolderOpen,
+  Headset,
+  History,
   Lock,
   Pause,
   Play,
   RefreshCw,
   StickyNote,
+  Timer,
+  Truck,
   Unlock,
+  Users,
 } from 'lucide-react';
 import type { ActivityLogEntry, DayDriverSnapshot, DayRecord, LogEventType } from '../types';
 import { formatDuration, formatHistoryDateLabel, formatTime } from '../utils';
@@ -36,19 +44,19 @@ function getEventMeta(type: LogEventType): {
 } {
   switch (type) {
     case 'verified':
-      return { label: 'Verified', toneClass: 'ev-verified', icon: <Check size={11} strokeWidth={2.75} /> };
+      return { label: 'Verified', toneClass: 'ev-verified', icon: <Check size={13} strokeWidth={2.75} /> };
     case 'started':
-      return { label: 'Started', toneClass: 'ev-started', icon: <Play size={10} fill="currentColor" /> };
+      return { label: 'Started', toneClass: 'ev-started', icon: <Play size={12} fill="currentColor" /> };
     case 'held':
-      return { label: 'On Hold', toneClass: 'ev-held', icon: <Pause size={10} /> };
+      return { label: 'On Hold', toneClass: 'ev-held', icon: <Pause size={12} /> };
     case 'followup':
-      return { label: 'Follow-up', toneClass: 'ev-followup', icon: <Clock size={10} /> };
+      return { label: 'Follow-up', toneClass: 'ev-followup', icon: <Clock size={12} /> };
     case 'eld_locked':
-      return { label: 'ELD Locked', toneClass: 'ev-locked', icon: <Lock size={10} /> };
+      return { label: 'ELD Locked', toneClass: 'ev-locked', icon: <Lock size={12} /> };
     case 'eld_unlocked':
-      return { label: 'ELD Unlocked', toneClass: 'ev-neutral', icon: <Unlock size={10} /> };
+      return { label: 'ELD Unlocked', toneClass: 'ev-neutral', icon: <Unlock size={12} /> };
     case 'new_round':
-      return { label: 'New Round', toneClass: 'ev-neutral', icon: <RefreshCw size={10} /> };
+      return { label: 'New Round', toneClass: 'ev-neutral', icon: <RefreshCw size={12} /> };
   }
 }
 
@@ -131,7 +139,7 @@ const HistoryViewInner: React.FC<HistoryViewProps> = ({
             onClick={onClose}
             title="Back to Live Workspace (Esc)"
           >
-            <ArrowLeft size={14} />
+            <ArrowLeft size={15} />
             <span>Live</span>
           </button>
           <h2 className="history-title">History &amp; Logs</h2>
@@ -144,7 +152,7 @@ const HistoryViewInner: React.FC<HistoryViewProps> = ({
             onClick={onOpenLogsFolder}
             title="Open local logs folder"
           >
-            <FolderOpen size={13} />
+            <FolderOpen size={14} />
             <span>Logs</span>
           </button>
         )}
@@ -164,7 +172,7 @@ const HistoryViewInner: React.FC<HistoryViewProps> = ({
                 className={`history-date-pill ${isSelected ? 'active' : ''}`}
                 onClick={() => setSelectedDateKey(dateKey)}
               >
-                <Calendar size={11} />
+                <Calendar size={13} className="meta-icon" aria-hidden="true" />
                 <span>{formatHistoryDateLabel(dateKey, todayKey)}</span>
                 <span className="pill-count">{checks}</span>
               </button>
@@ -175,6 +183,9 @@ const HistoryViewInner: React.FC<HistoryViewProps> = ({
 
       {!selectedRecord ? (
         <div className="empty-box">
+          <span className="stat-tile-icon is-blue" aria-hidden="true">
+            <History size={18} />
+          </span>
           <p className="empty-title">No history recorded yet</p>
           <p className="empty-sub">
             Verification checks, holds, and rounds will appear here automatically.
@@ -185,18 +196,30 @@ const HistoryViewInner: React.FC<HistoryViewProps> = ({
           {/* Daily Summary Strip */}
           <div className="history-stats-grid">
             <div className="history-stat-tile">
+              <span className="stat-tile-icon is-green" aria-hidden="true">
+                <CheckCircle2 size={15} />
+              </span>
               <span className="stat-val">{dayStats.verifiedDrivers}</span>
               <span className="stat-lbl">Verified</span>
             </div>
             <div className="history-stat-tile">
+              <span className="stat-tile-icon is-blue" aria-hidden="true">
+                <ClipboardCheck size={15} />
+              </span>
               <span className="stat-val">{dayStats.totalChecks}</span>
               <span className="stat-lbl">Checks</span>
             </div>
             <div className="history-stat-tile">
+              <span className="stat-tile-icon is-violet" aria-hidden="true">
+                <RefreshCw size={15} />
+              </span>
               <span className="stat-val">R{dayStats.rounds}</span>
               <span className="stat-lbl">Rounds</span>
             </div>
             <div className="history-stat-tile">
+              <span className="stat-tile-icon is-amber" aria-hidden="true">
+                <Timer size={15} />
+              </span>
               <span className="stat-val">
                 {dayStats.totalDurationMs > 0 ? formatDuration(dayStats.totalDurationMs) : '0m'}
               </span>
@@ -213,6 +236,7 @@ const HistoryViewInner: React.FC<HistoryViewProps> = ({
               className={`seg-btn ${subView === 'drivers' ? 'active' : ''}`}
               onClick={() => setSubView('drivers')}
             >
+              <Users size={14} className="meta-icon" aria-hidden="true" />
               <span>By Driver</span>
               <span className="pill-count">{driverSnapshots.length}</span>
             </button>
@@ -223,6 +247,7 @@ const HistoryViewInner: React.FC<HistoryViewProps> = ({
               className={`seg-btn ${subView === 'timeline' ? 'active' : ''}`}
               onClick={() => setSubView('timeline')}
             >
+              <Clock size={14} className="meta-icon" aria-hidden="true" />
               <span>Timeline</span>
               <span className="pill-count">{timelineEvents.length}</span>
             </button>
@@ -232,6 +257,9 @@ const HistoryViewInner: React.FC<HistoryViewProps> = ({
           {subView === 'drivers' ? (
             driverSnapshots.length === 0 ? (
               <div className="empty-box">
+                <span className="stat-tile-icon is-blue" aria-hidden="true">
+                  <Users size={18} />
+                </span>
                 <p className="empty-title">No drivers checked on this day</p>
                 <p className="empty-sub">Switch to Timeline to inspect other activity.</p>
               </div>
@@ -244,32 +272,64 @@ const HistoryViewInner: React.FC<HistoryViewProps> = ({
                         <span className="history-driver-name truncate-text">{snap.name}</span>
                         {snap.eldLocked && (
                           <span className="eld-lock-mini" title="ELD Locked">
-                            <Lock size={10} />
+                            <Lock size={11} />
                           </span>
                         )}
                       </div>
 
                       <div className="history-driver-right">
                         {snap.truckNumber && (
-                          <span className="truck-pill truck-pill-sm">#{snap.truckNumber}</span>
+                          <span className="truck-pill truck-pill-sm" title={`Truck #${snap.truckNumber}`}>
+                            <Truck size={11} className="meta-icon" aria-hidden="true" />
+                            <span>#{snap.truckNumber}</span>
+                          </span>
                         )}
-                        <span className="history-checks-badge">{snap.checksCount}x</span>
+                        <span
+                          className="history-checks-badge"
+                          title={`${snap.checksCount} verification check${snap.checksCount === 1 ? '' : 's'}`}
+                        >
+                          <CheckCircle2 size={11} className="meta-icon" aria-hidden="true" />
+                          <span>{snap.checksCount}x</span>
+                        </span>
                       </div>
                     </div>
 
                     <div className="history-driver-sub">
-                      <span className="truncate-text">
-                        {[snap.companyName, snap.dispatchName].filter(Boolean).join(' · ') || '—'}
-                      </span>
-                      <span className="history-driver-meta">
-                        {snap.lastCheckedAt ? formatTime(snap.lastCheckedAt) : '—'}
-                        {snap.totalDurationMs > 0 ? ` · ${formatDuration(snap.totalDurationMs)}` : ''}
-                      </span>
+                      <div className="history-meta-group">
+                        {snap.companyName && (
+                          <span className="history-meta-item" title={`Company: ${snap.companyName}`}>
+                            <Building2 size={12} className="meta-icon" aria-hidden="true" />
+                            <span className="truncate-text">{snap.companyName}</span>
+                          </span>
+                        )}
+                        {snap.dispatchName && (
+                          <span className="history-meta-item" title={`Dispatch: ${snap.dispatchName}`}>
+                            <Headset size={12} className="meta-icon" aria-hidden="true" />
+                            <span className="truncate-text">{snap.dispatchName}</span>
+                          </span>
+                        )}
+                        {!snap.companyName && !snap.dispatchName && (
+                          <span className="history-meta-item">—</span>
+                        )}
+                      </div>
+
+                      <div className="history-driver-meta history-meta-group">
+                        <span className="history-meta-item" title="Last checked">
+                          <Clock size={12} className="meta-icon" aria-hidden="true" />
+                          <span>{snap.lastCheckedAt ? formatTime(snap.lastCheckedAt) : '—'}</span>
+                        </span>
+                        {snap.totalDurationMs > 0 && (
+                          <span className="history-meta-item" title="Total tracked duration">
+                            <Timer size={12} className="meta-icon" aria-hidden="true" />
+                            <span>{formatDuration(snap.totalDurationMs)}</span>
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     {snap.notes && (
                       <div className="history-driver-note">
-                        <StickyNote size={10} />
+                        <StickyNote size={12} className="meta-icon" aria-hidden="true" />
                         <span className="truncate-text">{snap.notes}</span>
                       </div>
                     )}
@@ -279,6 +339,9 @@ const HistoryViewInner: React.FC<HistoryViewProps> = ({
             )
           ) : timelineEvents.length === 0 ? (
             <div className="empty-box">
+              <span className="stat-tile-icon is-blue" aria-hidden="true">
+                <Clock size={18} />
+              </span>
               <p className="empty-title">No events logged on this day</p>
               <p className="empty-sub">Actions like Verify, Hold, and Follow-up appear here.</p>
             </div>
@@ -302,7 +365,10 @@ const HistoryViewInner: React.FC<HistoryViewProps> = ({
                             ? ` · ${ev.driverName}`
                             : ''}
                           {ev.truckNumber ? (
-                            <span className="timeline-truck"> #{ev.truckNumber}</span>
+                            <span className="timeline-truck">
+                              {' '}
+                              <Truck size={11} className="meta-icon" aria-hidden="true" />#{ev.truckNumber}
+                            </span>
                           ) : null}
                         </span>
                         <span className="timeline-time">{formatTime(ev.timestamp)}</span>
@@ -311,7 +377,10 @@ const HistoryViewInner: React.FC<HistoryViewProps> = ({
                       {(ev.durationMs || ev.note) && (
                         <div className="timeline-detail">
                           {ev.durationMs ? (
-                            <span className="timeline-dur">{formatDuration(ev.durationMs)}</span>
+                            <span className="timeline-dur">
+                              <Timer size={11} className="meta-icon" aria-hidden="true" />
+                              <span>{formatDuration(ev.durationMs)}</span>
+                            </span>
                           ) : null}
                           {ev.note ? <span className="truncate-text">{ev.note}</span> : null}
                         </div>
@@ -330,7 +399,7 @@ const HistoryViewInner: React.FC<HistoryViewProps> = ({
               className="btn btn-secondary btn-compact history-export-btn"
               onClick={() => onExportDayCsv(selectedDateKey)}
             >
-              <FileSpreadsheet size={13} />
+              <FileSpreadsheet size={14} />
               <span>Export CSV</span>
             </button>
             <button
@@ -338,7 +407,7 @@ const HistoryViewInner: React.FC<HistoryViewProps> = ({
               className="btn btn-secondary btn-compact history-export-btn"
               onClick={() => onExportDayJson(selectedDateKey)}
             >
-              <Download size={13} />
+              <Download size={14} />
               <span>Export JSON</span>
             </button>
           </div>

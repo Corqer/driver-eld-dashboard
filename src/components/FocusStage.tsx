@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Building2,
   Check,
+  CheckCircle2,
   Clock,
   Copy,
   Headset,
@@ -13,6 +14,7 @@ import {
   RotateCcw,
   StickyNote,
   Trash2,
+  Truck,
   Unlock,
   X,
 } from 'lucide-react';
@@ -194,8 +196,10 @@ const FocusStageInner: React.FC<FocusStageProps> = ({
       {/* Header: Pulsing Active Label + ELD Lock Badge + Calm Elapsed Timer */}
       <div className="focus-header">
         <div className="focus-header-left">
-          <span className="live-dot" aria-hidden="true" />
-          <span className="focus-eyebrow">NOW VERIFYING</span>
+          <span className="status-badge status-active">
+            <span className="live-dot" aria-hidden="true" />
+            <span>NOW VERIFYING</span>
+          </span>
           {driver.eldLocked && (
             <button
               type="button"
@@ -211,11 +215,13 @@ const FocusStageInner: React.FC<FocusStageProps> = ({
 
         <div className="focus-header-right">
           <span className="focus-timer" title="Elapsed verification time">
-            {elapsedLabel}
+            <Clock size={12} className="meta-icon" aria-hidden="true" />
+            <span>{elapsedLabel}</span>
           </span>
           {driver.checksToday > 0 && (
             <span className="focus-checks-badge" title={`${driver.checksToday} checks today`}>
-              {driver.checksToday}x
+              <CheckCircle2 size={12} className="meta-icon" aria-hidden="true" />
+              <span>{driver.checksToday}x</span>
             </span>
           )}
         </div>
@@ -223,17 +229,23 @@ const FocusStageInner: React.FC<FocusStageProps> = ({
 
       {/* Line 1: Bold Click-to-Copy Name + Mono #Truck + Copy All */}
       <div className="focus-identity-row">
-        <button
-          type="button"
-          className={`copy-chip focus-name-btn ${
-            copiedCell === `${driver.id}-name` ? 'copied' : ''
-          }`}
-          onClick={() => onCopy(driver.name, `${driver.id}-name`, 'Driver')}
-          title="Click to copy driver name"
-        >
-          <span className="truncate-text">{driver.name}</span>
-          {copiedCell === `${driver.id}-name` && <Check size={13} className="chip-check" />}
-        </button>
+        <div className="focus-identity-left">
+          <button
+            type="button"
+            className={`copy-chip focus-name-btn ${
+              copiedCell === `${driver.id}-name` ? 'copied' : ''
+            }`}
+            onClick={() => onCopy(driver.name, `${driver.id}-name`, 'Driver')}
+            title="Click to copy driver name"
+          >
+            <span className="truncate-text">{driver.name}</span>
+            {copiedCell === `${driver.id}-name` ? (
+              <Check size={13} className="chip-check" aria-hidden="true" />
+            ) : (
+              <Copy size={13} className="copy-cue-icon" aria-hidden="true" />
+            )}
+          </button>
+        </div>
 
         <div className="focus-identity-right">
           {driver.truckNumber && (
@@ -245,8 +257,13 @@ const FocusStageInner: React.FC<FocusStageProps> = ({
               onClick={() => onCopy(driver.truckNumber, `${driver.id}-truck`, 'Truck #')}
               title={`Click to copy "${driver.truckNumber}"`}
             >
+              <Truck size={13} className="meta-icon" aria-hidden="true" />
               <span>#{driver.truckNumber}</span>
-              {copiedCell === `${driver.id}-truck` && <Check size={11} className="chip-check" />}
+              {copiedCell === `${driver.id}-truck` ? (
+                <Check size={11} className="chip-check" aria-hidden="true" />
+              ) : (
+                <Copy size={11} className="copy-cue-icon" aria-hidden="true" />
+              )}
             </button>
           )}
 
@@ -259,7 +276,7 @@ const FocusStageInner: React.FC<FocusStageProps> = ({
             title="Copy all driver details"
             aria-label="Copy all driver details"
           >
-            {copiedCell === `${driver.id}-all` ? <Check size={13} /> : <Copy size={13} />}
+            {copiedCell === `${driver.id}-all` ? <Check size={14} /> : <Copy size={14} />}
           </button>
         </div>
       </div>
@@ -276,9 +293,13 @@ const FocusStageInner: React.FC<FocusStageProps> = ({
               onClick={() => onCopy(driver.companyName, `${driver.id}-company`, 'Company')}
               title={`Click to copy Company: ${driver.companyName}`}
             >
-              <Building2 size={11} />
+              <Building2 size={13} className="meta-icon" aria-hidden="true" />
               <span className="truncate-text">{driver.companyName}</span>
-              {copiedCell === `${driver.id}-company` && <Check size={11} className="chip-check" />}
+              {copiedCell === `${driver.id}-company` ? (
+                <Check size={11} className="chip-check" aria-hidden="true" />
+              ) : (
+                <Copy size={11} className="copy-cue-icon" aria-hidden="true" />
+              )}
             </button>
           )}
 
@@ -291,9 +312,13 @@ const FocusStageInner: React.FC<FocusStageProps> = ({
               onClick={() => onCopy(driver.dispatchName, `${driver.id}-dispatch`, 'Dispatch')}
               title={`Click to copy Dispatch: ${driver.dispatchName}`}
             >
-              <Headset size={11} />
+              <Headset size={13} className="meta-icon" aria-hidden="true" />
               <span className="truncate-text">{driver.dispatchName}</span>
-              {copiedCell === `${driver.id}-dispatch` && <Check size={11} className="chip-check" />}
+              {copiedCell === `${driver.id}-dispatch` ? (
+                <Check size={11} className="chip-check" aria-hidden="true" />
+              ) : (
+                <Copy size={11} className="copy-cue-icon" aria-hidden="true" />
+              )}
             </button>
           )}
         </div>
@@ -301,7 +326,7 @@ const FocusStageInner: React.FC<FocusStageProps> = ({
 
       {/* Line 3: Auto-Saving Inline Note */}
       <div className="focus-note-wrap">
-        <StickyNote size={12} className="focus-note-icon" aria-hidden="true" />
+        <StickyNote size={13} className="focus-note-icon" aria-hidden="true" />
         <textarea
           rows={1}
           className="focus-note-input"
