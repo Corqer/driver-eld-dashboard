@@ -618,23 +618,10 @@ textarea {
 .live-dot {
   width: 8px;
   height: 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--blue);
   box-shadow: 0 0 0 3px var(--blue-soft);
   flex-shrink: 0;
-  animation: pulse-active 2.2s ease-in-out infinite;
-}
-
-@keyframes pulse-active {
-  0%,
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 0.65;
-    transform: scale(0.92);
-  }
 }
 
 .focus-eyebrow {
