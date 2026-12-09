@@ -24,6 +24,7 @@ export interface QueueRowProps {
   onToggleExpand: (driverId: string) => void;
   onStartOrSwitch: (driver: Driver) => void;
   onQuickVerify: (driver: Driver) => void;
+  onRevertToPending: (driver: Driver) => void;
   onSetFollowUp: (driverId: string, minutesFromNow: number | null) => void;
   onClearFollowUp: (driverId: string) => void;
   onToggleEldLock: (driver: Driver) => void;
@@ -41,7 +42,7 @@ const TIMER_PRESETS: { label: string; minutes: number | null }[] = [
   { label: 'No timer', minutes: null },
 ];
 
-export const QueueRow: React.FC<QueueRowProps> = ({
+const QueueRowInner: React.FC<QueueRowProps> = ({
   driver,
   hasActiveDriver,
   now,
@@ -50,6 +51,7 @@ export const QueueRow: React.FC<QueueRowProps> = ({
   onToggleExpand,
   onStartOrSwitch,
   onQuickVerify,
+  onRevertToPending,
   onSetFollowUp,
   onClearFollowUp,
   onToggleEldLock,
@@ -281,7 +283,9 @@ export const QueueRow: React.FC<QueueRowProps> = ({
               className={`q-action-pill ${
                 driver.status === 'verified' ? 'is-verified-state' : 'is-verify'
               }`}
-              onClick={() => onQuickVerify(driver)}
+              onClick={() =>
+                driver.status === 'verified' ? onRevertToPending(driver) : onQuickVerify(driver)
+              }
               title={
                 driver.status === 'verified'
                   ? 'Mark Pending'
@@ -289,7 +293,7 @@ export const QueueRow: React.FC<QueueRowProps> = ({
               }
             >
               <Check size={12} strokeWidth={2.5} />
-              <span>{driver.status === 'verified' ? 'Verified' : 'Verify'}</span>
+              <span>{driver.status === 'verified' ? 'Mark Pending' : 'Verify'}</span>
             </button>
 
             <button
@@ -391,3 +395,5 @@ export const QueueRow: React.FC<QueueRowProps> = ({
     </div>
   );
 };
+
+export const QueueRow = React.memo(QueueRowInner);

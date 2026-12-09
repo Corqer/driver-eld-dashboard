@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -24,6 +24,7 @@ import { HistoryView } from './components/HistoryView';
 import { NewDayModal } from './components/NewDayModal';
 import { OnHoldDock } from './components/OnHoldDock';
 import { QueueRow } from './components/QueueRow';
+import { isDesktopApp, openLogsFolderOnDisk } from './desktop';
 import {
   buildDayCsv,
   createEmptyDayRecord,
@@ -31,6 +32,7 @@ import {
   migrateDrivers,
   migrateHistory,
   saveDashboardState,
+  syncDailyLogToDesktop,
 } from './storage';
 import type {
   ActivityLogEntry,
@@ -81,10 +83,10 @@ function createDriverEvent(
   type: LogEventType,
   roundNumber: number,
   timestamp: number,
-  extra?: { durationMs?: number; note?: string }
+  extra?: { id?: string; durationMs?: number; note?: string }
 ): ActivityLogEntry {
   return {
-    id: makeEventId(),
+    id: extra?.id ?? makeEventId(),
     timestamp,
     type,
     driverId: driver.id,
@@ -151,7 +153,13 @@ export function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
-  const isDesktop = Boolean(typeof window !== 'undefined' && window.electronAPI?.isDesktop);
+  // Refs for debounced persistence, desktop diff-sync, and stable callbacks
+  const latestStateRef = useRef(state);
+  latestStateRef.current = state;
+  const lastSyncedRecordRef = useRef<DayRecord | undefined>(undefined);
+  const saveTimerRef = useRef<number | null>(null);
+
+  const isDesktop = useMemo(() => isDesktopApp(), []);
 
   // Sync theme to document root & localStorage
   useEffect(() => {
@@ -163,15 +171,69 @@ export function App() {
     }
   }, [theme]);
 
-  // Persist dashboard state + auto-sync daily log to Electron desktop if available
-  useEffect(() => {
-    saveDashboardState(state);
-  }, [state]);
+  // Debounced persistence (300ms) + flush on unload/hide; desktop disk sync only when today's DayRecord changes
+  const flushPersistence = useCallback(() => {
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const current = latestStateRef.current;
+    saveDashboardState(current);
+    const todayRec = current.history[current.dayDate];
+    if (todayRec && todayRec !== lastSyncedRecordRef.current) {
+      lastSyncedRecordRef.current = todayRec;
+      syncDailyLogToDesktop(todayRec);
+    }
+  }, []);
 
-  // Live clock tick every 15s for top-bar date/time, elapsed session, hold duration & follow-up timers
   useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 15000);
-    return () => window.clearInterval(id);
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+    }
+    saveTimerRef.current = window.setTimeout(flushPersistence, 300);
+    return () => {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+    };
+  }, [state, flushPersistence]);
+
+  useEffect(() => {
+    const onBeforeUnload = () => flushPersistence();
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') flushPersistence();
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      flushPersistence();
+    };
+  }, [flushPersistence]);
+
+  // Cleanup toast timer on unmount
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Minute-aligned 60s clock tick (all displayed times/durations are minute-granularity)
+  useEffect(() => {
+    let intervalId: number | null = null;
+    const msUntilNextMinute = 60000 - (Date.now() % 60000) + 50;
+    const timeoutId = window.setTimeout(() => {
+      setNow(Date.now());
+      intervalId = window.setInterval(() => setNow(Date.now()), 60000);
+    }, msUntilNextMinute);
+    return () => {
+      window.clearTimeout(timeoutId);
+      if (intervalId !== null) window.clearInterval(intervalId);
+    };
   }, []);
 
   // Close overflow menu on outside click
@@ -233,33 +295,39 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [driverModalOpen, newDayModalOpen, menuOpen, viewMode]);
 
-  const showToast = (
-    message: string,
-    options?: { durationMs?: number; actionLabel?: string; onAction?: () => void }
-  ) => {
-    setToast({
-      message,
-      actionLabel: options?.actionLabel,
-      onAction: options?.onAction,
-    });
-    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(
-      () => setToast(null),
-      options?.durationMs ?? 2200
-    );
-  };
+  const showToast = useCallback(
+    (
+      message: string,
+      options?: { durationMs?: number; actionLabel?: string; onAction?: () => void }
+    ) => {
+      setToast({
+        message,
+        actionLabel: options?.actionLabel,
+        onAction: options?.onAction,
+      });
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = window.setTimeout(
+        () => setToast(null),
+        options?.durationMs ?? 2200
+      );
+    },
+    []
+  );
 
-  const handleCopy = async (value: string, cellKey: string, label?: string) => {
-    if (!value) return;
-    const ok = await copyToClipboard(value);
-    if (ok) {
-      setCopiedCell(cellKey);
-      window.setTimeout(() => {
-        setCopiedCell((prev) => (prev === cellKey ? null : prev));
-      }, 1000);
-      showToast(`Copied ${label ? `${label}: ` : ''}"${value}"`);
-    }
-  };
+  const handleCopy = useCallback(
+    async (value: string, cellKey: string, label?: string) => {
+      if (!value) return;
+      const ok = await copyToClipboard(value);
+      if (ok) {
+        setCopiedCell(cellKey);
+        window.setTimeout(() => {
+          setCopiedCell((prev) => (prev === cellKey ? null : prev));
+        }, 1000);
+        showToast(`Copied ${label ? `${label}: ` : ''}"${value}"`);
+      }
+    },
+    [showToast]
+  );
 
   // Derived filter lists
   const companies = useMemo(() => {
@@ -351,142 +419,211 @@ export function App() {
   const hasExtraFilters =
     companyFilter !== 'all' || dispatchFilter !== 'all' || sortKey !== 'smart';
 
-  // Atomic Start / Switch (enforces single-active invariant + auto-hold + 5s Swap back undo + history log)
-  const startOrSwitchDriver = (target: Driver) => {
-    if (target.status === 'active') return;
+  // Atomic Start / Switch (enforces single-active invariant + auto-hold + 5s Swap back undo + clean history)
+  const startOrSwitchDriver = useCallback(
+    (target: Driver) => {
+      if (target.status === 'active') return;
 
-    const ts = Date.now();
-    const prevActive = state.drivers.find((d) => d.status === 'active') ?? null;
-    const targetPrevStatus: VerificationStatus = target.status;
-    const targetPrevHeldAt = target.heldAt;
-    const targetPrevFollowUpAt = target.followUpAt;
+      const ts = Date.now();
+      const prevActive = latestStateRef.current.drivers.find((d) => d.status === 'active') ?? null;
+      const targetPrevStatus: VerificationStatus = target.status;
+      const targetPrevHeldAt = target.heldAt;
+      const targetPrevFollowUpAt = target.followUpAt;
 
-    setState((prev) => {
-      const currentActive = prev.drivers.find((d) => d.status === 'active') ?? null;
-      const newEvents: ActivityLogEntry[] = [];
+      const heldEventId = prevActive ? makeEventId() : null;
+      const startedEventId = makeEventId();
 
-      if (currentActive) {
+      setState((prev) => {
+        const currentActive = prev.drivers.find((d) => d.status === 'active') ?? null;
+        const newEvents: ActivityLogEntry[] = [];
+
+        if (currentActive) {
+          newEvents.push(
+            createDriverEvent(currentActive, 'held', prev.roundNumber, ts, {
+              id: heldEventId ?? undefined,
+              durationMs: getDriverElapsedMs(currentActive, ts),
+              note: `Auto-held when switching to ${target.name}`,
+            })
+          );
+        }
         newEvents.push(
-          createDriverEvent(currentActive, 'held', prev.roundNumber, ts, {
-            durationMs: getDriverElapsedMs(currentActive, ts),
-            note: `Auto-held when switching to ${target.name}`,
-          })
+          createDriverEvent(target, 'started', prev.roundNumber, ts, { id: startedEventId })
         );
-      }
-      newEvents.push(createDriverEvent(target, 'started', prev.roundNumber, ts));
 
-      return {
-        ...prev,
-        drivers: prev.drivers.map((d) => {
-          if (d.id === target.id) {
-            return {
-              ...d,
-              status: 'active',
-              sessionStartedAt: ts,
-              heldAt: null,
-              followUpAt: null,
-              returnStatus:
-                d.status === 'verified' ? 'verified' : d.returnStatus ?? 'pending',
-            };
-          }
-          if (d.status === 'active') {
-            return {
-              ...d,
-              status: 'on_hold',
-              sessionElapsedMs: getDriverElapsedMs(d, ts),
-              sessionStartedAt: null,
-              heldAt: ts,
-            };
-          }
-          return d;
-        }),
-        history: withDayHistoryUpdate(prev, (rec) => ({
-          ...rec,
-          events: [...rec.events, ...newEvents],
-        })),
-      };
-    });
-
-    setNow(ts);
-    if (expandedDriverId === target.id) setExpandedDriverId(null);
-
-    if (prevActive) {
-      const prevActiveId = prevActive.id;
-      const prevActiveName = prevActive.name;
-      const targetId = target.id;
-      showToast(`Verifying ${target.name} · ${prevActiveName} On Hold`, {
-        durationMs: 5000,
-        actionLabel: 'Swap back',
-        onAction: () => {
-          const undoTs = Date.now();
-          setState((prev) => ({
-            ...prev,
-            drivers: prev.drivers.map((d) => {
-              if (d.id === prevActiveId) {
-                return {
-                  ...d,
-                  status: 'active',
-                  sessionStartedAt: undoTs,
-                  heldAt: null,
-                };
-              }
-              if (d.id === targetId && d.status === 'active') {
-                if (targetPrevStatus === 'on_hold') {
-                  return {
-                    ...d,
-                    status: 'on_hold',
-                    sessionStartedAt: null,
-                    heldAt: targetPrevHeldAt ?? undoTs,
-                  };
-                }
-                if (targetPrevStatus === 'followup') {
-                  return {
-                    ...d,
-                    status: 'followup',
-                    sessionStartedAt: null,
-                    followUpAt: targetPrevFollowUpAt,
-                  };
-                }
-                return {
-                  ...d,
-                  status: targetPrevStatus === 'verified' ? 'verified' : 'pending',
-                  sessionStartedAt: null,
-                  heldAt: null,
-                  returnStatus: undefined,
-                };
-              }
-              return d;
-            }),
-          }));
-          setNow(undoTs);
-          setToast(null);
-        },
+        return {
+          ...prev,
+          drivers: prev.drivers.map((d) => {
+            if (d.id === target.id) {
+              return {
+                ...d,
+                status: 'active',
+                sessionStartedAt: ts,
+                heldAt: null,
+                followUpAt: null,
+                returnStatus:
+                  d.status === 'verified' ? 'verified' : d.returnStatus ?? 'pending',
+              };
+            }
+            if (d.status === 'active') {
+              return {
+                ...d,
+                status: 'on_hold',
+                sessionElapsedMs: getDriverElapsedMs(d, ts),
+                sessionStartedAt: null,
+                heldAt: ts,
+              };
+            }
+            return d;
+          }),
+          history: withDayHistoryUpdate(prev, (rec) => ({
+            ...rec,
+            events: [...rec.events, ...newEvents],
+          })),
+        };
       });
-    } else {
-      showToast(`Now verifying ${target.name}`);
-    }
-  };
+
+      setNow(ts);
+      setExpandedDriverId((prev) => (prev === target.id ? null : prev));
+
+      if (prevActive) {
+        const prevActiveId = prevActive.id;
+        const prevActiveName = prevActive.name;
+        const targetId = target.id;
+        const undoEventIds = new Set<string>(
+          [heldEventId, startedEventId].filter((id): id is string => Boolean(id))
+        );
+
+        showToast(`Verifying ${target.name} · ${prevActiveName} On Hold`, {
+          durationMs: 5000,
+          actionLabel: 'Swap back',
+          onAction: () => {
+            const undoTs = Date.now();
+            setState((prev) => ({
+              ...prev,
+              drivers: prev.drivers.map((d) => {
+                if (d.id === prevActiveId) {
+                  return {
+                    ...d,
+                    status: 'active',
+                    sessionStartedAt: undoTs,
+                    heldAt: null,
+                  };
+                }
+                if (d.id === targetId && d.status === 'active') {
+                  if (targetPrevStatus === 'on_hold') {
+                    return {
+                      ...d,
+                      status: 'on_hold',
+                      sessionStartedAt: null,
+                      heldAt: targetPrevHeldAt ?? undoTs,
+                    };
+                  }
+                  if (targetPrevStatus === 'followup') {
+                    return {
+                      ...d,
+                      status: 'followup',
+                      sessionStartedAt: null,
+                      followUpAt: targetPrevFollowUpAt,
+                    };
+                  }
+                  return {
+                    ...d,
+                    status: targetPrevStatus === 'verified' ? 'verified' : 'pending',
+                    sessionStartedAt: null,
+                    heldAt: null,
+                    returnStatus: undefined,
+                  };
+                }
+                return d;
+              }),
+              history: withDayHistoryUpdate(prev, (rec) => ({
+                ...rec,
+                events: rec.events.filter((ev) => !undoEventIds.has(ev.id)),
+              })),
+            }));
+            setNow(undoTs);
+            setToast(null);
+          },
+        });
+      } else {
+        showToast(`Now verifying ${target.name}`);
+      }
+    },
+    [showToast]
+  );
 
   // Verify (works from FocusStage, OnHoldDock quick verify, or QueueRow quick verify)
-  const handleVerifyDriver = (driver: Driver) => {
-    const ts = Date.now();
-    setState((prev) => {
-      const latest = prev.drivers.find((d) => d.id === driver.id) ?? driver;
-      const durationMs = getDriverElapsedMs(latest, ts);
-      const verifyEvent = createDriverEvent(latest, 'verified', prev.roundNumber, ts, {
-        durationMs,
-        note: latest.notes || undefined,
-      });
+  const handleVerifyDriver = useCallback(
+    (driver: Driver) => {
+      const ts = Date.now();
+      setState((prev) => {
+        const latest = prev.drivers.find((d) => d.id === driver.id) ?? driver;
+        const durationMs = getDriverElapsedMs(latest, ts);
+        const verifyEvent = createDriverEvent(latest, 'verified', prev.roundNumber, ts, {
+          durationMs,
+          note: latest.notes || undefined,
+        });
 
-      return {
+        return {
+          ...prev,
+          drivers: prev.drivers.map((d) =>
+            d.id === driver.id
+              ? {
+                  ...d,
+                  status: 'verified',
+                  checksToday: d.checksToday + 1,
+                  lastCheckedAt: ts,
+                  followUpAt: null,
+                  sessionStartedAt: null,
+                  sessionElapsedMs: 0,
+                  heldAt: null,
+                  returnStatus: undefined,
+                }
+              : d
+          ),
+          history: withDayHistoryUpdate(prev, (rec) => {
+            const prevSnap = rec.drivers[latest.id];
+            const nextSnap: DayDriverSnapshot = {
+              driverId: latest.id,
+              name: latest.name,
+              truckNumber: latest.truckNumber,
+              companyName: latest.companyName,
+              dispatchName: latest.dispatchName,
+              checksCount: (prevSnap?.checksCount ?? 0) + 1,
+              lastCheckedAt: ts,
+              totalDurationMs: (prevSnap?.totalDurationMs ?? 0) + durationMs,
+              eldLocked: latest.eldLocked,
+              notes: latest.notes,
+            };
+            return {
+              ...rec,
+              rounds: Math.max(rec.rounds, prev.roundNumber),
+              events: [...rec.events, verifyEvent],
+              drivers: {
+                ...rec.drivers,
+                [latest.id]: nextSnap,
+              },
+            };
+          }),
+        };
+      });
+      setNow(ts);
+      setExpandedDriverId((prev) => (prev === driver.id ? null : prev));
+      showToast(`Verified ${driver.name}`);
+    },
+    [showToast]
+  );
+
+  // Revert a verified driver back to Pending (no duplicate check or history event)
+  const handleRevertToPending = useCallback(
+    (driver: Driver) => {
+      setState((prev) => ({
         ...prev,
         drivers: prev.drivers.map((d) =>
           d.id === driver.id
             ? {
                 ...d,
-                status: 'verified',
-                checksToday: d.checksToday + 1,
-                lastCheckedAt: ts,
+                status: 'pending',
                 followUpAt: null,
                 sessionStartedAt: null,
                 sessionElapsedMs: 0,
@@ -495,181 +632,175 @@ export function App() {
               }
             : d
         ),
-        history: withDayHistoryUpdate(prev, (rec) => {
-          const prevSnap = rec.drivers[latest.id];
-          const nextSnap: DayDriverSnapshot = {
-            driverId: latest.id,
-            name: latest.name,
-            truckNumber: latest.truckNumber,
-            companyName: latest.companyName,
-            dispatchName: latest.dispatchName,
-            checksCount: (prevSnap?.checksCount ?? 0) + 1,
-            lastCheckedAt: ts,
-            totalDurationMs: (prevSnap?.totalDurationMs ?? 0) + durationMs,
-            eldLocked: latest.eldLocked,
-            notes: latest.notes,
-          };
-          return {
-            ...rec,
-            rounds: Math.max(rec.rounds, prev.roundNumber),
-            events: [...rec.events, verifyEvent],
-            drivers: {
-              ...rec.drivers,
-              [latest.id]: nextSnap,
-            },
-          };
-        }),
-      };
-    });
-    setNow(ts);
-    if (expandedDriverId === driver.id) setExpandedDriverId(null);
-    showToast(`Verified ${driver.name}`);
-  };
+      }));
+      setExpandedDriverId((prev) => (prev === driver.id ? null : prev));
+      showToast(`${driver.name} → Pending`);
+    },
+    [showToast]
+  );
 
   // Manual Hold from FocusStage
-  const handleHoldDriver = (driver: Driver) => {
-    const ts = Date.now();
-    setState((prev) => {
-      const latest = prev.drivers.find((d) => d.id === driver.id) ?? driver;
-      const durationMs = getDriverElapsedMs(latest, ts);
-      const holdEvent = createDriverEvent(latest, 'held', prev.roundNumber, ts, { durationMs });
+  const handleHoldDriver = useCallback(
+    (driver: Driver) => {
+      const ts = Date.now();
+      setState((prev) => {
+        const latest = prev.drivers.find((d) => d.id === driver.id) ?? driver;
+        const durationMs = getDriverElapsedMs(latest, ts);
+        const holdEvent = createDriverEvent(latest, 'held', prev.roundNumber, ts, { durationMs });
 
-      return {
+        return {
+          ...prev,
+          drivers: prev.drivers.map((d) =>
+            d.id === driver.id
+              ? {
+                  ...d,
+                  status: 'on_hold',
+                  sessionElapsedMs: getDriverElapsedMs(d, ts),
+                  sessionStartedAt: null,
+                  heldAt: ts,
+                }
+              : d
+          ),
+          history: withDayHistoryUpdate(prev, (rec) => ({
+            ...rec,
+            events: [...rec.events, holdEvent],
+          })),
+        };
+      });
+      setNow(ts);
+      showToast(`${driver.name} placed On Hold`);
+    },
+    [showToast]
+  );
+
+  // Cancel Active session or Dismiss Hold -> reverts cleanly to returnStatus ?? 'pending'
+  const handleCancelActive = useCallback(
+    (driver: Driver) => {
+      const nextStatus = driver.returnStatus ?? 'pending';
+      setState((prev) => ({
         ...prev,
         drivers: prev.drivers.map((d) =>
           d.id === driver.id
             ? {
                 ...d,
-                status: 'on_hold',
-                sessionElapsedMs: getDriverElapsedMs(d, ts),
+                status: nextStatus,
                 sessionStartedAt: null,
-                heldAt: ts,
-              }
-            : d
-        ),
-        history: withDayHistoryUpdate(prev, (rec) => ({
-          ...rec,
-          events: [...rec.events, holdEvent],
-        })),
-      };
-    });
-    setNow(ts);
-    showToast(`${driver.name} placed On Hold`);
-  };
-
-  // Cancel Active session or Dismiss Hold -> reverts cleanly to returnStatus ?? 'pending'
-  const handleCancelActive = (driver: Driver) => {
-    const nextStatus = driver.returnStatus ?? 'pending';
-    setState((prev) => ({
-      ...prev,
-      drivers: prev.drivers.map((d) =>
-        d.id === driver.id
-          ? {
-              ...d,
-              status: nextStatus,
-              sessionStartedAt: null,
-              sessionElapsedMs: 0,
-              heldAt: null,
-              returnStatus: undefined,
-            }
-          : d
-      ),
-    }));
-    showToast(`${driver.name} → ${nextStatus === 'verified' ? 'Verified' : 'Queue'}`);
-  };
-
-  const handleDismissHold = (driver: Driver) => {
-    handleCancelActive(driver);
-  };
-
-  const handleToggleEldLock = (driver: Driver) => {
-    const ts = Date.now();
-    const next = !driver.eldLocked;
-    setState((prev) => {
-      const latest = prev.drivers.find((d) => d.id === driver.id) ?? driver;
-      const lockEvent = createDriverEvent(
-        latest,
-        next ? 'eld_locked' : 'eld_unlocked',
-        prev.roundNumber,
-        ts
-      );
-
-      return {
-        ...prev,
-        drivers: prev.drivers.map((d) =>
-          d.id === driver.id ? { ...d, eldLocked: next } : d
-        ),
-        history: withDayHistoryUpdate(prev, (rec) => {
-          const existingSnap = rec.drivers[latest.id];
-          return {
-            ...rec,
-            events: [...rec.events, lockEvent],
-            drivers: existingSnap
-              ? { ...rec.drivers, [latest.id]: { ...existingSnap, eldLocked: next } }
-              : rec.drivers,
-          };
-        }),
-      };
-    });
-    showToast(next ? `${driver.name}: ELD Locked` : `${driver.name}: ELD Unlocked`);
-  };
-
-  const handleSetFollowUp = (driverId: string, minutesFromNow: number | null) => {
-    const ts = Date.now();
-    const followUpAt = minutesFromNow !== null ? ts + minutesFromNow * 60000 : null;
-    const timerLabel =
-      minutesFromNow !== null
-        ? `Recheck in ${minutesFromNow >= 60 ? `${minutesFromNow / 60}h` : `${minutesFromNow}m`}`
-        : 'Flagged for follow-up';
-
-    setState((prev) => {
-      const latest = prev.drivers.find((d) => d.id === driverId);
-      const fuEvent = latest
-        ? createDriverEvent(latest, 'followup', prev.roundNumber, ts, { note: timerLabel })
-        : null;
-
-      return {
-        ...prev,
-        drivers: prev.drivers.map((d) =>
-          d.id === driverId
-            ? {
-                ...d,
-                status: 'followup',
-                followUpAt,
-                sessionElapsedMs:
-                  d.status === 'active' ? getDriverElapsedMs(d, ts) : d.sessionElapsedMs,
-                sessionStartedAt: null,
+                sessionElapsedMs: 0,
                 heldAt: null,
+                returnStatus: undefined,
               }
             : d
         ),
-        history: fuEvent
-          ? withDayHistoryUpdate(prev, (rec) => ({
+      }));
+      showToast(`${driver.name} → ${nextStatus === 'verified' ? 'Verified' : 'Queue'}`);
+    },
+    [showToast]
+  );
+
+  const handleDismissHold = useCallback(
+    (driver: Driver) => {
+      handleCancelActive(driver);
+    },
+    [handleCancelActive]
+  );
+
+  const handleToggleEldLock = useCallback(
+    (driver: Driver) => {
+      const ts = Date.now();
+      const next = !driver.eldLocked;
+      setState((prev) => {
+        const latest = prev.drivers.find((d) => d.id === driver.id) ?? driver;
+        const lockEvent = createDriverEvent(
+          latest,
+          next ? 'eld_locked' : 'eld_unlocked',
+          prev.roundNumber,
+          ts
+        );
+
+        return {
+          ...prev,
+          drivers: prev.drivers.map((d) =>
+            d.id === driver.id ? { ...d, eldLocked: next } : d
+          ),
+          history: withDayHistoryUpdate(prev, (rec) => {
+            const existingSnap = rec.drivers[latest.id];
+            return {
               ...rec,
-              events: [...rec.events, fuEvent],
-            }))
-          : prev.history,
-      };
-    });
-    setNow(ts);
-    showToast(
-      minutesFromNow !== null
-        ? `Follow-up in ${minutesFromNow >= 60 ? `${minutesFromNow / 60}h` : `${minutesFromNow}m`}`
-        : 'Flagged for Follow-up'
-    );
-  };
+              events: [...rec.events, lockEvent],
+              drivers: existingSnap
+                ? { ...rec.drivers, [latest.id]: { ...existingSnap, eldLocked: next } }
+                : rec.drivers,
+            };
+          }),
+        };
+      });
+      showToast(next ? `${driver.name}: ELD Locked` : `${driver.name}: ELD Unlocked`);
+    },
+    [showToast]
+  );
 
-  const handleClearFollowUp = (driverId: string) => {
-    setState((prev) => ({
-      ...prev,
-      drivers: prev.drivers.map((d) =>
-        d.id === driverId ? { ...d, status: 'pending', followUpAt: null } : d
-      ),
-    }));
-    showToast('Follow-up cleared');
-  };
+  const handleSetFollowUp = useCallback(
+    (driverId: string, minutesFromNow: number | null) => {
+      const ts = Date.now();
+      const followUpAt = minutesFromNow !== null ? ts + minutesFromNow * 60000 : null;
+      const timerLabel =
+        minutesFromNow !== null
+          ? `Recheck in ${minutesFromNow >= 60 ? `${minutesFromNow / 60}h` : `${minutesFromNow}m`}`
+          : 'Flagged for follow-up';
 
-  const handleSaveNote = (driverId: string, note: string) => {
+      setState((prev) => {
+        const latest = prev.drivers.find((d) => d.id === driverId);
+        const fuEvent = latest
+          ? createDriverEvent(latest, 'followup', prev.roundNumber, ts, { note: timerLabel })
+          : null;
+
+        return {
+          ...prev,
+          drivers: prev.drivers.map((d) =>
+            d.id === driverId
+              ? {
+                  ...d,
+                  status: 'followup',
+                  followUpAt,
+                  sessionElapsedMs:
+                    d.status === 'active' ? getDriverElapsedMs(d, ts) : d.sessionElapsedMs,
+                  sessionStartedAt: null,
+                  heldAt: null,
+                }
+              : d
+          ),
+          history: fuEvent
+            ? withDayHistoryUpdate(prev, (rec) => ({
+                ...rec,
+                events: [...rec.events, fuEvent],
+              }))
+            : prev.history,
+        };
+      });
+      setNow(ts);
+      showToast(
+        minutesFromNow !== null
+          ? `Follow-up in ${minutesFromNow >= 60 ? `${minutesFromNow / 60}h` : `${minutesFromNow}m`}`
+          : 'Flagged for Follow-up'
+      );
+    },
+    [showToast]
+  );
+
+  const handleClearFollowUp = useCallback(
+    (driverId: string) => {
+      setState((prev) => ({
+        ...prev,
+        drivers: prev.drivers.map((d) =>
+          d.id === driverId ? { ...d, status: 'pending', followUpAt: null } : d
+        ),
+      }));
+      showToast('Follow-up cleared');
+    },
+    [showToast]
+  );
+
+  const handleSaveNote = useCallback((driverId: string, note: string) => {
     setState((prev) => {
       const existing = prev.drivers.find((d) => d.id === driverId);
       if (!existing || existing.notes === note) return prev;
@@ -689,98 +820,125 @@ export function App() {
         }),
       };
     });
-  };
+  }, []);
 
-  const handleToggleExpand = (driverId: string) => {
+  const handleToggleExpand = useCallback((driverId: string) => {
     setExpandedDriverId((prev) => (prev === driverId ? null : driverId));
-  };
+  }, []);
 
   // CRUD actions
-  const handleSaveDriver = (data: {
-    name: string;
-    truckNumber: string;
-    companyName: string;
-    dispatchName: string;
-    eldLocked: boolean;
-    notes: string;
-  }) => {
-    if (editingDriver) {
-      setState((prev) => ({
-        ...prev,
-        drivers: prev.drivers.map((d) => (d.id === editingDriver.id ? { ...d, ...data } : d)),
-        history: withDayHistoryUpdate(prev, (rec) => {
-          const snap = rec.drivers[editingDriver.id];
-          if (!snap) return rec;
-          return {
-            ...rec,
-            drivers: {
-              ...rec.drivers,
-              [editingDriver.id]: {
-                ...snap,
-                name: data.name,
-                truckNumber: data.truckNumber,
-                companyName: data.companyName,
-                dispatchName: data.dispatchName,
-                eldLocked: data.eldLocked,
-                notes: data.notes,
-              },
-            },
-          };
-        }),
-      }));
-      showToast(`Updated ${data.name}`);
-    } else {
-      const newDriver: Driver = {
-        id: `drv-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        ...data,
-        status: 'pending',
-        checksToday: 0,
-        lastCheckedAt: null,
-        followUpAt: null,
-        sessionStartedAt: null,
-        sessionElapsedMs: 0,
-        heldAt: null,
-        createdAt: Date.now(),
-      };
-      setState((prev) => ({
-        ...prev,
-        drivers: [newDriver, ...prev.drivers],
-      }));
-      showToast(`Added ${data.name}`);
-    }
-  };
+  const handleSaveDriver = useCallback(
+    (data: {
+      name: string;
+      truckNumber: string;
+      companyName: string;
+      dispatchName: string;
+      eldLocked: boolean;
+      notes: string;
+    }) => {
+      if (editingDriver) {
+        const ts = Date.now();
+        const editingId = editingDriver.id;
+        setState((prev) => {
+          const prevDriver = prev.drivers.find((d) => d.id === editingId) ?? editingDriver;
+          const lockChanged = prevDriver.eldLocked !== data.eldLocked;
+          const updatedDriver: Driver = { ...prevDriver, ...data };
+          const lockEvent = lockChanged
+            ? createDriverEvent(
+                updatedDriver,
+                data.eldLocked ? 'eld_locked' : 'eld_unlocked',
+                prev.roundNumber,
+                ts
+              )
+            : null;
 
-  const handleEditDriver = (driver: Driver) => {
+          return {
+            ...prev,
+            drivers: prev.drivers.map((d) => (d.id === editingId ? updatedDriver : d)),
+            history: withDayHistoryUpdate(prev, (rec) => {
+              const snap = rec.drivers[editingId];
+              const nextEvents = lockEvent ? [...rec.events, lockEvent] : rec.events;
+              const nextDrivers = snap
+                ? {
+                    ...rec.drivers,
+                    [editingId]: {
+                      ...snap,
+                      name: data.name,
+                      truckNumber: data.truckNumber,
+                      companyName: data.companyName,
+                      dispatchName: data.dispatchName,
+                      eldLocked: data.eldLocked,
+                      notes: data.notes,
+                    },
+                  }
+                : rec.drivers;
+              return {
+                ...rec,
+                events: nextEvents,
+                drivers: nextDrivers,
+              };
+            }),
+          };
+        });
+        showToast(`Updated ${data.name}`);
+      } else {
+        const newDriver: Driver = {
+          id: `drv-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          ...data,
+          status: 'pending',
+          checksToday: 0,
+          lastCheckedAt: null,
+          followUpAt: null,
+          sessionStartedAt: null,
+          sessionElapsedMs: 0,
+          heldAt: null,
+          createdAt: Date.now(),
+        };
+        setState((prev) => ({
+          ...prev,
+          drivers: [newDriver, ...prev.drivers],
+        }));
+        showToast(`Added ${data.name}`);
+      }
+    },
+    [editingDriver, showToast]
+  );
+
+  const handleEditDriver = useCallback((driver: Driver) => {
     setEditingDriver(driver);
     setDriverModalOpen(true);
-  };
+  }, []);
 
-  const handleDeleteDriver = (driver: Driver) => {
-    if (
-      !window.confirm(
-        `Remove ${driver.name} (Truck #${driver.truckNumber || '—'}) from your dashboard?`
-      )
-    ) {
-      return;
-    }
-    setState((prev) => ({
-      ...prev,
-      drivers: prev.drivers.filter((d) => d.id !== driver.id),
-    }));
-    if (expandedDriverId === driver.id) setExpandedDriverId(null);
-    showToast(`Removed ${driver.name}`);
-  };
+  const handleDeleteDriver = useCallback(
+    (driver: Driver) => {
+      if (
+        !window.confirm(
+          `Remove ${driver.name} (Truck #${driver.truckNumber || '—'}) from your dashboard?`
+        )
+      ) {
+        return;
+      }
+      setState((prev) => ({
+        ...prev,
+        drivers: prev.drivers.filter((d) => d.id !== driver.id),
+      }));
+      setExpandedDriverId((prev) => (prev === driver.id ? null : prev));
+      showToast(`Removed ${driver.name}`);
+    },
+    [showToast]
+  );
 
   // New Round: resets only verified -> pending; preserves active, on_hold, followup & checksToday
-  const handleStartNewRound = () => {
+  const handleStartNewRound = useCallback(() => {
     setMenuOpen(false);
-    const verifiedCount = state.drivers.filter((d) => d.status === 'verified').length;
+    const current = latestStateRef.current;
+    const verifiedCount = current.drivers.filter((d) => d.status === 'verified').length;
     if (verifiedCount === 0) {
       showToast('No verified drivers to reset.');
       return;
     }
     const ts = Date.now();
-    const nextRound = state.roundNumber + 1;
+    const nextRound = current.roundNumber + 1;
     setState((prev) => {
       const roundEvent: ActivityLogEntry = {
         id: makeEventId(),
@@ -807,89 +965,92 @@ export function App() {
       };
     });
     showToast(`Started Round #${nextRound}`);
-  };
+  }, [showToast]);
 
   // New Day: archives previous dayDate in state.history and initializes new todayKey record
-  const handleStartNewDay = ({
-    clearEldLocks,
-    clearNotes,
-  }: {
-    clearEldLocks: boolean;
-    clearNotes: boolean;
-  }) => {
-    const todayKey = getTodayKey();
-    setState((prev) => {
-      const preservedHistory: Record<string, DayRecord> = {
-        ...prev.history,
-      };
-      // Ensure previous dayDate stays archived
-      if (!preservedHistory[prev.dayDate]) {
-        preservedHistory[prev.dayDate] = createEmptyDayRecord(prev.dayDate, prev.roundNumber);
-      }
-      // Initialize todayKey if it does not exist yet
-      if (!preservedHistory[todayKey]) {
-        preservedHistory[todayKey] = createEmptyDayRecord(todayKey, 1);
-      }
+  const handleStartNewDay = useCallback(
+    ({ clearEldLocks, clearNotes }: { clearEldLocks: boolean; clearNotes: boolean }) => {
+      const todayKey = getTodayKey();
+      setState((prev) => {
+        const preservedHistory: Record<string, DayRecord> = {
+          ...prev.history,
+        };
+        if (!preservedHistory[prev.dayDate]) {
+          preservedHistory[prev.dayDate] = createEmptyDayRecord(prev.dayDate, prev.roundNumber);
+        }
+        if (!preservedHistory[todayKey]) {
+          preservedHistory[todayKey] = createEmptyDayRecord(todayKey, 1);
+        }
 
-      return {
-        roundNumber: 1,
-        dayDate: todayKey,
-        history: preservedHistory,
-        drivers: prev.drivers.map((d) => ({
-          ...d,
-          status: 'pending',
-          checksToday: 0,
-          lastCheckedAt: null,
-          followUpAt: null,
-          sessionStartedAt: null,
-          sessionElapsedMs: 0,
-          heldAt: null,
-          returnStatus: undefined,
-          eldLocked: clearEldLocks ? false : d.eldLocked,
-          notes: clearNotes ? '' : d.notes,
-        })),
-      };
-    });
-    setActiveTab('queue');
-    setExpandedDriverId(null);
-    setVerifiedExpanded(false);
-    setViewMode('live');
-    showToast('Started a fresh day');
-  };
+        return {
+          roundNumber: 1,
+          dayDate: todayKey,
+          history: preservedHistory,
+          drivers: prev.drivers.map((d) => ({
+            ...d,
+            status: 'pending',
+            checksToday: 0,
+            lastCheckedAt: null,
+            followUpAt: null,
+            sessionStartedAt: null,
+            sessionElapsedMs: 0,
+            heldAt: null,
+            returnStatus: undefined,
+            eldLocked: clearEldLocks ? false : d.eldLocked,
+            notes: clearNotes ? '' : d.notes,
+          })),
+        };
+      });
+      setActiveTab('queue');
+      setExpandedDriverId(null);
+      setVerifiedExpanded(false);
+      setViewMode('live');
+      showToast('Started a fresh day');
+    },
+    [showToast]
+  );
 
-  const handleExportJson = () => {
+  const handleExportJson = useCallback(() => {
     setMenuOpen(false);
     triggerFileDownload(
       `driver-eld-backup-${getTodayKey()}.json`,
-      JSON.stringify(state, null, 2),
+      JSON.stringify(latestStateRef.current, null, 2),
       'application/json'
     );
     showToast('Backup exported');
-  };
+  }, [showToast]);
 
-  const handleExportDayJson = (dateKey: string) => {
-    const record = state.history[dateKey];
-    if (!record) return;
-    triggerFileDownload(
-      `driver-eld-log-${dateKey}.json`,
-      JSON.stringify(record, null, 2),
-      'application/json'
-    );
-    showToast(`Exported ${dateKey} JSON`);
-  };
+  const handleExportDayJson = useCallback(
+    (dateKey: string) => {
+      const record = latestStateRef.current.history[dateKey];
+      if (!record) return;
+      triggerFileDownload(
+        `driver-eld-log-${dateKey}.json`,
+        JSON.stringify(record, null, 2),
+        'application/json'
+      );
+      showToast(`Exported ${dateKey} JSON`);
+    },
+    [showToast]
+  );
 
-  const handleExportDayCsv = (dateKey: string) => {
-    const record = state.history[dateKey];
-    if (!record) return;
-    triggerFileDownload(`driver-eld-log-${dateKey}.csv`, buildDayCsv(record), 'text/csv');
-    showToast(`Exported ${dateKey} CSV`);
-  };
+  const handleExportDayCsv = useCallback(
+    (dateKey: string) => {
+      const record = latestStateRef.current.history[dateKey];
+      if (!record) return;
+      triggerFileDownload(`driver-eld-log-${dateKey}.csv`, buildDayCsv(record), 'text/csv');
+      showToast(`Exported ${dateKey} CSV`);
+    },
+    [showToast]
+  );
 
-  const handleOpenLogsFolder = () => {
-    if (window.electronAPI?.openLogsFolder) {
-      void window.electronAPI.openLogsFolder();
-    }
-  };
+  const handleOpenLogsFolder = useCallback(() => {
+    void openLogsFolderOnDisk();
+  }, []);
+
+  const handleCloseHistory = useCallback(() => {
+    setViewMode('live');
+  }, []);
 
   const handleImportJson = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -956,6 +1117,7 @@ export function App() {
       onToggleExpand={handleToggleExpand}
       onStartOrSwitch={startOrSwitchDriver}
       onQuickVerify={handleVerifyDriver}
+      onRevertToPending={handleRevertToPending}
       onSetFollowUp={handleSetFollowUp}
       onClearFollowUp={handleClearFollowUp}
       onToggleEldLock={handleToggleEldLock}
@@ -1112,7 +1274,7 @@ export function App() {
             history={state.history}
             todayKey={state.dayDate}
             isDesktop={isDesktop}
-            onClose={() => setViewMode('live')}
+            onClose={handleCloseHistory}
             onExportDayJson={handleExportDayJson}
             onExportDayCsv={handleExportDayCsv}
             onOpenLogsFolder={isDesktop ? handleOpenLogsFolder : undefined}

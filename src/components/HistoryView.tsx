@@ -56,7 +56,7 @@ function getDayChecksCount(record: DayRecord): number {
   return Object.values(record.drivers).reduce((acc, d) => acc + d.checksCount, 0);
 }
 
-export const HistoryView: React.FC<HistoryViewProps> = ({
+const HistoryViewInner: React.FC<HistoryViewProps> = ({
   history,
   todayKey,
   isDesktop,
@@ -347,3 +347,5 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
     </section>
   );
 };
+
+export const HistoryView = React.memo(HistoryViewInner);

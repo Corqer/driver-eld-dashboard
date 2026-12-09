@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { RotateCcw, X } from 'lucide-react';
 
 interface NewDayModalProps {
@@ -14,6 +14,14 @@ export const NewDayModal: React.FC<NewDayModalProps> = ({
 }) => {
   const [clearEldLocks, setClearEldLocks] = useState(false);
   const [clearNotes, setClearNotes] = useState(false);
+
+  // Always reset destructive checkboxes when opening the modal
+  useEffect(() => {
+    if (isOpen) {
+      setClearEldLocks(false);
+      setClearNotes(false);
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 

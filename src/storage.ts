@@ -1,3 +1,4 @@
+import { writeDailyLogToDisk } from './desktop';
 import type {
   ActivityLogEntry,
   DashboardState,
@@ -10,6 +11,7 @@ import type {
 import { formatDuration, formatTime, getDateKeyOffset, getTodayKey } from './utils';
 
 const STORAGE_KEY = 'driver_eld_dashboard_v1';
+const MAX_LOCAL_HISTORY_DAYS = 60;
 
 const VALID_STATUSES: ReadonlySet<VerificationStatus> = new Set([
   'active',
@@ -141,6 +143,25 @@ export function migrateHistory(
   }
 
   return result;
+}
+
+export function pruneHistoryForStorage(
+  history: Record<string, DayRecord>,
+  keepDateKey: string,
+  maxDays = MAX_LOCAL_HISTORY_DAYS
+): Record<string, DayRecord> {
+  const keys = Object.keys(history);
+  if (keys.length <= maxDays) return history;
+
+  const sortedDesc = keys.sort((a, b) => b.localeCompare(a));
+  const keptKeys = new Set(sortedDesc.slice(0, maxDays));
+  if (history[keepDateKey]) keptKeys.add(keepDateKey);
+
+  const pruned: Record<string, DayRecord> = {};
+  for (const key of keptKeys) {
+    pruned[key] = history[key];
+  }
+  return pruned;
 }
 
 export function createSampleDrivers(): Driver[] {
@@ -541,14 +562,8 @@ export function buildDayCsv(record: DayRecord): string {
 }
 
 export function syncDailyLogToDesktop(record: DayRecord | undefined): void {
-  if (!record || typeof window === 'undefined' || !window.electronAPI?.writeDailyLog) {
-    return;
-  }
-  try {
-    void window.electronAPI.writeDailyLog(record.dateKey, record, buildDayTextLog(record));
-  } catch {
-    // Ignore IPC errors outside desktop runtime
-  }
+  if (!record) return;
+  void writeDailyLogToDisk(record.dateKey, record, buildDayTextLog(record));
 }
 
 export function loadDashboardState(): DashboardState {
@@ -588,9 +603,12 @@ export function loadDashboardState(): DashboardState {
 
 export function saveDashboardState(state: DashboardState): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    const toStore: DashboardState = {
+      ...state,
+      history: pruneHistoryForStorage(state.history, state.dayDate),
+    };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(toStore));
   } catch {
     // Ignore storage quota errors
   }
-  syncDailyLogToDesktop(state.history[state.dayDate]);
 }

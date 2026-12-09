@@ -10,7 +10,8 @@ lerna-debug.log*
 node_modules/
 dist/
 dist-ssr/
-release/
+src-tauri/target/
+src-tauri/gen/
 *.local
 
 # Editor directories and files

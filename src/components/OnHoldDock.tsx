@@ -14,7 +14,7 @@ export interface OnHoldDockProps {
   onCopy: (value: string, cellKey: string, label?: string) => void;
 }
 
-export const OnHoldDock: React.FC<OnHoldDockProps> = ({
+const OnHoldDockInner: React.FC<OnHoldDockProps> = ({
   drivers,
   hasActiveDriver,
   now,
@@ -148,3 +148,5 @@ export const OnHoldDock: React.FC<OnHoldDockProps> = ({
     </section>
   );
 };
+
+export const OnHoldDock = React.memo(OnHoldDockInner);

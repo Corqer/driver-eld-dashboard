@@ -44,7 +44,7 @@ const TIMER_PRESETS: { label: string; minutes: number | null }[] = [
   { label: 'No timer', minutes: null },
 ];
 
-export const FocusStage: React.FC<FocusStageProps> = ({
+const FocusStageInner: React.FC<FocusStageProps> = ({
   driver,
   lastHeldDriver,
   now,
@@ -65,40 +65,79 @@ export const FocusStage: React.FC<FocusStageProps> = ({
   const [moreOpen, setMoreOpen] = useState(false);
 
   const moreRef = useRef<HTMLDivElement | null>(null);
-  const lastSavedNoteRef = useRef<string>(driver?.notes ?? '');
-  const activeDriverIdRef = useRef<string | null>(driver?.id ?? null);
+  const prevDriverRef = useRef<{ id: string; savedNote: string } | null>(
+    driver ? { id: driver.id, savedNote: driver.notes } : null
+  );
+  const draftRef = useRef<string>(driver?.notes ?? '');
+  const onSaveNoteRef = useRef(onSaveNote);
+  onSaveNoteRef.current = onSaveNote;
 
-  // Sync draft when switching active driver or when note changes externally (e.g. Edit Modal)
+  const activeDriverId = driver?.id ?? null;
+  const activeDriverNotes = driver?.notes ?? '';
+
+  // Keep draftRef always in sync with noteDraft
+  draftRef.current = noteDraft;
+
+  // Sync draft when switching active driver (flushing unsaved typing for previous driver first!)
+  // or when note changes externally (e.g. Edit Modal)
   useEffect(() => {
-    const incomingId = driver?.id ?? null;
-    const incomingNote = driver?.notes ?? '';
-    if (incomingId !== activeDriverIdRef.current) {
-      activeDriverIdRef.current = incomingId;
-      lastSavedNoteRef.current = incomingNote;
-      setNoteDraft(incomingNote);
+    const prev = prevDriverRef.current;
+
+    if (prev && prev.id !== activeDriverId) {
+      const pendingTrimmed = draftRef.current.trim();
+      if (pendingTrimmed !== prev.savedNote) {
+        onSaveNoteRef.current(prev.id, pendingTrimmed);
+      }
+      prevDriverRef.current = activeDriverId
+        ? { id: activeDriverId, savedNote: activeDriverNotes }
+        : null;
+      draftRef.current = activeDriverNotes;
+      setNoteDraft(activeDriverNotes);
       setTimerOpen(false);
       setMoreOpen(false);
-    } else if (incomingNote !== lastSavedNoteRef.current) {
-      lastSavedNoteRef.current = incomingNote;
-      setNoteDraft(incomingNote);
+    } else if (!prev && activeDriverId) {
+      prevDriverRef.current = { id: activeDriverId, savedNote: activeDriverNotes };
+      draftRef.current = activeDriverNotes;
+      setNoteDraft(activeDriverNotes);
+      setTimerOpen(false);
+      setMoreOpen(false);
+    } else if (prev && prev.id === activeDriverId && activeDriverNotes !== prev.savedNote) {
+      prev.savedNote = activeDriverNotes;
+      draftRef.current = activeDriverNotes;
+      setNoteDraft(activeDriverNotes);
     }
-  }, [driver?.id, driver?.notes]);
+  }, [activeDriverId, activeDriverNotes]);
 
-  // Debounced auto-save (500ms) for inline note
+  // Flush any unsaved note if FocusStage unmounts (e.g. switching to HistoryView)
   useEffect(() => {
-    if (!driver) return;
+    return () => {
+      const prev = prevDriverRef.current;
+      if (prev) {
+        const pendingTrimmed = draftRef.current.trim();
+        if (pendingTrimmed !== prev.savedNote) {
+          onSaveNoteRef.current(prev.id, pendingTrimmed);
+        }
+      }
+    };
+  }, []);
+
+  // Debounced auto-save (500ms) keyed ONLY on [noteDraft, activeDriverId]
+  // so parent clock ticks never reset/cancel the debounce timer
+  useEffect(() => {
+    if (!activeDriverId) return;
     const trimmed = noteDraft.trim();
-    if (trimmed === lastSavedNoteRef.current) return;
+    if (prevDriverRef.current && trimmed === prevDriverRef.current.savedNote) return;
 
     const timerId = window.setTimeout(() => {
-      if (activeDriverIdRef.current === driver.id && trimmed !== lastSavedNoteRef.current) {
-        lastSavedNoteRef.current = trimmed;
-        onSaveNote(driver.id, trimmed);
+      const current = prevDriverRef.current;
+      if (current && current.id === activeDriverId && trimmed !== current.savedNote) {
+        current.savedNote = trimmed;
+        onSaveNoteRef.current(activeDriverId, trimmed);
       }
     }, 500);
 
     return () => window.clearTimeout(timerId);
-  }, [noteDraft, driver, onSaveNote]);
+  }, [noteDraft, activeDriverId]);
 
   // Close overflow menu on outside click
   useEffect(() => {
@@ -113,11 +152,12 @@ export const FocusStage: React.FC<FocusStageProps> = ({
   }, [moreOpen]);
 
   const flushNoteNow = () => {
-    if (!driver) return;
-    const trimmed = noteDraft.trim();
-    if (trimmed !== lastSavedNoteRef.current) {
-      lastSavedNoteRef.current = trimmed;
-      onSaveNote(driver.id, trimmed);
+    const current = prevDriverRef.current;
+    if (!current) return;
+    const trimmed = draftRef.current.trim();
+    if (trimmed !== current.savedNote) {
+      current.savedNote = trimmed;
+      onSaveNoteRef.current(current.id, trimmed);
     }
   };
 
@@ -350,6 +390,7 @@ export const FocusStage: React.FC<FocusStageProps> = ({
                 className="card-more-item"
                 onClick={() => {
                   setMoreOpen(false);
+                  flushNoteNow();
                   onEdit(driver);
                 }}
               >
@@ -404,3 +445,5 @@ export const FocusStage: React.FC<FocusStageProps> = ({
     </section>
   );
 };
+
+export const FocusStage = React.memo(FocusStageInner);
